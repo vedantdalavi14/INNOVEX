@@ -35,3 +35,12 @@ npm-debug.log*
 
 Task_2.md
 Task.md
+
+# Jupyter & ML Artifacts
+.ipynb_checkpoints/
+*.joblib
+diabetes/data.zip
+heart-disease-model/archive.zip
+
+# Uploaded files
+server/uploads/

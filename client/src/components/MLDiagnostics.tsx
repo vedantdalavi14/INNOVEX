@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import api from '../api';
-import { Activity, Brain, Sparkles, CheckCircle2, AlertCircle, RefreshCw, Loader2, Save, Check } from 'lucide-react';
+import { Activity, Brain, Sparkles, RefreshCw, Loader2, Save, Check } from 'lucide-react';
 
 interface ActivePatient {
     consent_id: string;
@@ -40,12 +40,11 @@ export default function MLDiagnostics({ activePatients, initialPatientId, onReco
         age: 48,
         gender: 'Male',
         bmi: 27.8,
-        fasting_blood_sugar: 118,
+        blood_glucose_level: 140,
         hba1c_level: 6.2,
-        blood_pressure_systolic: 135,
-        blood_pressure_diastolic: 85,
-        family_history_diabetes: true,
-        physical_activity_level: 'moderate',
+        smoking_history: 'never',
+        hypertension: false,
+        heart_disease: false,
     });
 
     // Heart Disease Form State
@@ -81,10 +80,9 @@ export default function MLDiagnostics({ activePatients, initialPatientId, onReco
                 age: data.age || prev.age,
                 gender: data.gender || prev.gender,
                 bmi: data.bmi ? Number(data.bmi) : prev.bmi,
-                fasting_blood_sugar: data.fasting_blood_sugar ? Number(data.fasting_blood_sugar) : prev.fasting_blood_sugar,
+                blood_glucose_level: data.fasting_blood_sugar ? Number(data.fasting_blood_sugar) : prev.blood_glucose_level,
                 hba1c_level: data.hba1c_level ? Number(data.hba1c_level) : prev.hba1c_level,
-                blood_pressure_systolic: data.blood_pressure_systolic ? Number(data.blood_pressure_systolic) : prev.blood_pressure_systolic,
-                blood_pressure_diastolic: data.blood_pressure_diastolic ? Number(data.blood_pressure_diastolic) : prev.blood_pressure_diastolic,
+                hypertension: data.blood_pressure_systolic ? Number(data.blood_pressure_systolic) >= 140 : prev.hypertension,
             }));
 
             setHeartForm(prev => ({
@@ -277,16 +275,16 @@ export default function MLDiagnostics({ activePatients, initialPatientId, onReco
                                 />
                             </div>
 
-                            {/* Fasting Glucose */}
+                            {/* Blood Glucose */}
                             <div>
                                 <label className="font-bold text-gray-700 flex items-center justify-between mb-1">
-                                    <span>Fasting Blood Sugar (mg/dL)</span>
+                                    <span>Blood Glucose Level (mg/dL)</span>
                                     <span className="text-[10px] text-amber-600 font-semibold">Diabetic: ≥126</span>
                                 </label>
                                 <input
                                     type="number"
-                                    value={diabetesForm.fasting_blood_sugar}
-                                    onChange={(e) => setDiabetesForm({ ...diabetesForm, fasting_blood_sugar: parseFloat(e.target.value) || 0 })}
+                                    value={diabetesForm.blood_glucose_level}
+                                    onChange={(e) => setDiabetesForm({ ...diabetesForm, blood_glucose_level: parseFloat(e.target.value) || 0 })}
                                     className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
                                 />
                             </div>
@@ -306,59 +304,49 @@ export default function MLDiagnostics({ activePatients, initialPatientId, onReco
                                 />
                             </div>
 
-                            {/* Blood Pressure Systolic */}
-                            <div>
-                                <label className="font-bold text-gray-700 flex items-center justify-between mb-1">
-                                    <span>Systolic BP (mmHg)</span>
-                                    <span className="text-[10px] text-gray-400">Optimal: &lt;120</span>
-                                </label>
-                                <input
-                                    type="number"
-                                    value={diabetesForm.blood_pressure_systolic}
-                                    onChange={(e) => setDiabetesForm({ ...diabetesForm, blood_pressure_systolic: parseInt(e.target.value) || 0 })}
-                                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
-                                />
-                            </div>
-
-                            {/* Diastolic BP */}
-                            <div>
-                                <label className="font-bold text-gray-700 flex items-center justify-between mb-1">
-                                    <span>Diastolic BP (mmHg)</span>
-                                    <span className="text-[10px] text-gray-400">Optimal: &lt;80</span>
-                                </label>
-                                <input
-                                    type="number"
-                                    value={diabetesForm.blood_pressure_diastolic}
-                                    onChange={(e) => setDiabetesForm({ ...diabetesForm, blood_pressure_diastolic: parseInt(e.target.value) || 0 })}
-                                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
-                                />
-                            </div>
-
-                            {/* Physical Activity */}
-                            <div>
-                                <label className="font-bold text-gray-700 block mb-1">Physical Activity</label>
+                            {/* Smoking History */}
+                            <div className="sm:col-span-2">
+                                <label className="font-bold text-gray-700 block mb-1">Smoking History</label>
                                 <select
-                                    value={diabetesForm.physical_activity_level}
-                                    onChange={(e) => setDiabetesForm({ ...diabetesForm, physical_activity_level: e.target.value })}
+                                    value={diabetesForm.smoking_history}
+                                    onChange={(e) => setDiabetesForm({ ...diabetesForm, smoking_history: e.target.value })}
                                     className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
                                 >
-                                    <option value="sedentary">Sedentary (Rarely)</option>
-                                    <option value="moderate">Moderate (2–3x/wk)</option>
-                                    <option value="active">Active (5+x/wk)</option>
+                                    <option value="never">Never</option>
+                                    <option value="former">Former</option>
+                                    <option value="current">Current</option>
+                                    <option value="not current">Not Current</option>
+                                    <option value="ever">Ever</option>
+                                    <option value="No Info">No Info</option>
                                 </select>
                             </div>
 
-                            {/* Family History */}
-                            <div className="sm:col-span-2 pt-1">
+                            {/* Hypertension */}
+                            <div className="pt-1">
                                 <label className="flex items-center gap-2.5 cursor-pointer bg-gray-50 p-3 rounded-xl border border-gray-200">
                                     <input
                                         type="checkbox"
-                                        checked={diabetesForm.family_history_diabetes}
-                                        onChange={(e) => setDiabetesForm({ ...diabetesForm, family_history_diabetes: e.target.checked })}
+                                        checked={diabetesForm.hypertension}
+                                        onChange={(e) => setDiabetesForm({ ...diabetesForm, hypertension: e.target.checked })}
                                         className="w-4 h-4 text-teal-600 rounded border-gray-300 focus:ring-teal-500"
                                     />
                                     <span className="font-semibold text-gray-800 text-xs">
-                                        Family history of diabetes (parents or siblings diagnosed)
+                                        Hypertension (High BP)
+                                    </span>
+                                </label>
+                            </div>
+
+                            {/* Heart Disease */}
+                            <div className="pt-1">
+                                <label className="flex items-center gap-2.5 cursor-pointer bg-gray-50 p-3 rounded-xl border border-gray-200">
+                                    <input
+                                        type="checkbox"
+                                        checked={diabetesForm.heart_disease}
+                                        onChange={(e) => setDiabetesForm({ ...diabetesForm, heart_disease: e.target.checked })}
+                                        className="w-4 h-4 text-teal-600 rounded border-gray-300 focus:ring-teal-500"
+                                    />
+                                    <span className="font-semibold text-gray-800 text-xs">
+                                        History of Heart Disease
                                     </span>
                                 </label>
                             </div>
@@ -518,30 +506,56 @@ export default function MLDiagnostics({ activePatients, initialPatientId, onReco
                 </div>
 
                 {/* Prediction Result Column */}
-                <div className="lg:col-span-5 flex flex-col">
+                <div className="lg:col-span-5">
                     {prediction ? (
-                        <div className="bg-white rounded-3xl border border-teal-100 p-6 shadow-xs flex-1 flex flex-col justify-between space-y-5 animate-fade-in">
-                            <div>
-                                <div className="flex items-center justify-between border-b border-gray-100 pb-3 mb-4">
-                                    <div>
-                                        <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Diagnostic Result</span>
-                                        <h4 className="text-base font-bold text-gray-900">{prediction.condition}</h4>
-                                    </div>
+                        <div className="bg-white rounded-3xl border border-teal-100 p-6 shadow-xs space-y-4 animate-fade-in">
+                            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+                                <div>
+                                    <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Diagnostic Result</span>
+                                    <h4 className="text-base font-bold text-gray-900">{prediction.condition}</h4>
+                                </div>
+                            </div>
+
+                            {/* Risk Classification Banner */}
+                            <div
+                                className={`p-4 rounded-2xl border flex items-center justify-between ${
+                                    prediction.badge_color === 'rose'
+                                        ? 'bg-rose-50/80 border-rose-200'
+                                        : prediction.badge_color === 'amber'
+                                        ? 'bg-amber-50/80 border-amber-200'
+                                        : 'bg-emerald-50/80 border-emerald-200'
+                                }`}
+                            >
+                                <div>
+                                    <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 block">
+                                        Assessment Label
+                                    </span>
                                     <span
-                                        className={`px-3 py-1 rounded-full text-xs font-extrabold uppercase tracking-wide border ${
+                                        className={`text-sm font-extrabold uppercase tracking-wide ${
                                             prediction.badge_color === 'rose'
-                                                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                                ? 'text-rose-700'
                                                 : prediction.badge_color === 'amber'
-                                                ? 'bg-amber-50 text-amber-700 border-amber-200'
-                                                : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                                ? 'text-amber-700'
+                                                : 'text-emerald-700'
                                         }`}
                                     >
                                         {prediction.risk_level}
                                     </span>
                                 </div>
+                                <span
+                                    className={`w-3 h-3 rounded-full shrink-0 ${
+                                        prediction.badge_color === 'rose'
+                                            ? 'bg-rose-500'
+                                            : prediction.badge_color === 'amber'
+                                            ? 'bg-amber-500'
+                                            : 'bg-emerald-500'
+                                    }`}
+                                />
+                            </div>
 
-                                {/* Risk Gauge Bar */}
-                                <div className="p-4 bg-gray-50 rounded-2xl border border-gray-100 mb-4">
+                            {/* Risk Gauge Bar (shown for continuous risk models) */}
+                            {prediction.condition !== 'Type 2 Diabetes Risk' && (
+                                <div className="p-4 bg-gray-50 rounded-2xl border border-gray-100">
                                     <div className="flex items-center justify-between mb-1.5">
                                         <span className="text-xs font-bold text-gray-600">Calculated Risk Probability:</span>
                                         <span className="text-2xl font-black text-gray-900 font-mono">
@@ -561,40 +575,10 @@ export default function MLDiagnostics({ activePatients, initialPatientId, onReco
                                         ></div>
                                     </div>
                                 </div>
-
-                                {/* Key Contributing Factors */}
-                                <div className="space-y-2 mb-4">
-                                    <h5 className="text-xs font-bold text-gray-700 uppercase tracking-wider flex items-center gap-1.5">
-                                        <AlertCircle className="w-3.5 h-3.5 text-amber-500" /> Key Clinical Factors
-                                    </h5>
-                                    <ul className="space-y-1.5 text-xs text-gray-600 bg-gray-50 p-3 rounded-xl border border-gray-100">
-                                        {prediction.contributing_factors.map((f, i) => (
-                                            <li key={i} className="flex items-start gap-1.5">
-                                                <span className="text-teal-600 font-bold">•</span>
-                                                <span>{f}</span>
-                                            </li>
-                                        ))}
-                                    </ul>
-                                </div>
-
-                                {/* Clinical Recommendations */}
-                                <div className="space-y-2">
-                                    <h5 className="text-xs font-bold text-gray-700 uppercase tracking-wider flex items-center gap-1.5">
-                                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Evidence-Based Guidelines
-                                    </h5>
-                                    <ul className="space-y-1.5 text-xs text-gray-600 bg-emerald-50/50 p-3 rounded-xl border border-emerald-100">
-                                        {prediction.recommendations.map((r, i) => (
-                                            <li key={i} className="flex items-start gap-1.5">
-                                                <span className="text-emerald-600 font-bold">✓</span>
-                                                <span>{r}</span>
-                                            </li>
-                                        ))}
-                                    </ul>
-                                </div>
-                            </div>
+                            )}
 
                             {/* Save to Records Action */}
-                            <div className="pt-3 border-t border-gray-100">
+                            <div className="pt-2 border-t border-gray-100">
                                 {savedSuccess ? (
                                     <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-center gap-2">
                                         <Check className="w-4 h-4 text-emerald-600 shrink-0" />
