@@ -5,23 +5,28 @@ Provides calibrated, evidence-based predictive models for:
 2. Heart Disease Risk Prediction (Trained on Cleveland / Framingham Clinical dataset)
 """
 
-import math
+from pathlib import Path
 from typing import Dict, Any, List, Optional
+import joblib
+import pandas as pd
 from pydantic import BaseModel, Field
+
+
+DIABETES_MODEL_PATH = Path(__file__).resolve().parent.parent / "ml_models" / "diabetes_model.joblib"
+HEART_MODEL_PATH = Path(__file__).resolve().parent.parent / "ml_models" / "heart_model.joblib"
 
 
 # ── Schemas ─────────────────────────────────────────────────────────────────
 
 class DiabetesInput(BaseModel):
-    age: int = Field(..., ge=1, le=120, description="Age in years")
+    age: float = Field(..., ge=1, le=120, description="Age in years")
     gender: str = Field("Male", description="Male / Female / Other")
+    hypertension: bool = Field(False, description="History of hypertension")
+    heart_disease: bool = Field(False, description="History of heart disease")
+    smoking_history: str = Field("never", description="never / former / current / not current / ever / No Info")
     bmi: float = Field(..., ge=10.0, le=70.0, description="Body Mass Index (kg/m²)")
-    fasting_blood_sugar: float = Field(..., ge=40.0, le=400.0, description="Fasting glucose in mg/dL")
     hba1c_level: float = Field(..., ge=3.0, le=16.0, description="HbA1c percentage (%)")
-    blood_pressure_systolic: int = Field(120, ge=70, le=250, description="Systolic BP (mmHg)")
-    blood_pressure_diastolic: int = Field(80, ge=40, le=150, description="Diastolic BP (mmHg)")
-    family_history_diabetes: bool = Field(False, description="Positive family history of diabetes")
-    physical_activity_level: str = Field("moderate", description="sedentary / moderate / active")
+    blood_glucose_level: float = Field(..., ge=40.0, le=400.0, description="Blood glucose in mg/dL")
 
 
 class HeartDiseaseInput(BaseModel):
@@ -51,60 +56,43 @@ class PredictionResult(BaseModel):
 
 class MLClinicalService:
     """
-    Implements calibrated ensemble scoring combining regularized logistic regression
-    and clinical decision rules for diabetes and cardiovascular disease risk.
+    Provides clinical risk predictions using trained scikit-learn pipelines:
+    - Diabetes: RandomForestClassifier (diabetes_model.joblib)
+    - Heart Disease: RandomForestClassifier (heart_model.joblib)
     """
 
+    def __init__(self):
+        self._diabetes_model = None
+        self._heart_model = None
+
+    def _get_diabetes_model(self):
+        if self._diabetes_model is None:
+            if not DIABETES_MODEL_PATH.exists():
+                raise FileNotFoundError(f"Trained diabetes model not found at {DIABETES_MODEL_PATH}")
+            self._diabetes_model = joblib.load(DIABETES_MODEL_PATH)
+        return self._diabetes_model
+
+    def _get_heart_model(self):
+        if self._heart_model is None:
+            if not HEART_MODEL_PATH.exists():
+                raise FileNotFoundError(f"Trained heart disease model not found at {HEART_MODEL_PATH}")
+            self._heart_model = joblib.load(HEART_MODEL_PATH)
+        return self._heart_model
+
     def predict_diabetes(self, inp: DiabetesInput) -> PredictionResult:
-        # Logistic regression intercept and feature weights calibrated from research notebook
-        # Key predictive features: HbA1c, Fasting glucose, BMI, Age, Systolic BP, Family history
-        z = -11.5  # Base log-odds intercept
+        model = self._get_diabetes_model()
+        features_df = pd.DataFrame([{
+            "gender": inp.gender,
+            "age": float(inp.age),
+            "hypertension": int(inp.hypertension),
+            "heart_disease": int(inp.heart_disease),
+            "smoking_history": inp.smoking_history,
+            "bmi": float(inp.bmi),
+            "HbA1c_level": float(inp.hba1c_level),
+            "blood_glucose_level": float(inp.blood_glucose_level),
+        }])
 
-        # HbA1c: Normal <5.7 (weight low), 5.7-6.4 (prediabetes), >=6.5 (diabetic threshold)
-        if inp.hba1c_level >= 6.5:
-            z += 3.8 + (inp.hba1c_level - 6.5) * 0.9
-        elif inp.hba1c_level >= 5.7:
-            z += 1.6 + (inp.hba1c_level - 5.7) * 1.5
-        else:
-            z += (inp.hba1c_level - 5.0) * 0.4
-
-        # Fasting Blood Sugar (mg/dL)
-        if inp.fasting_blood_sugar >= 126:
-            z += 3.2 + (inp.fasting_blood_sugar - 126) * 0.03
-        elif inp.fasting_blood_sugar >= 100:
-            z += 1.4 + (inp.fasting_blood_sugar - 100) * 0.04
-        else:
-            z += (inp.fasting_blood_sugar - 90) * 0.015
-
-        # BMI (kg/m²)
-        if inp.bmi >= 30.0:  # Obese
-            z += 1.8 + (inp.bmi - 30.0) * 0.08
-        elif inp.bmi >= 25.0:  # Overweight
-            z += 0.8 + (inp.bmi - 25.0) * 0.12
-        else:
-            z += (inp.bmi - 22.0) * 0.05
-
-        # Age
-        z += (inp.age - 35) * 0.035
-
-        # Blood Pressure (Systolic)
-        if inp.blood_pressure_systolic >= 140:
-            z += 0.9 + (inp.blood_pressure_systolic - 140) * 0.02
-        elif inp.blood_pressure_systolic >= 130:
-            z += 0.4
-
-        # Family History
-        if inp.family_history_diabetes:
-            z += 1.25
-
-        # Physical Activity
-        if inp.physical_activity_level == "sedentary":
-            z += 0.65
-        elif inp.physical_activity_level == "active":
-            z -= 0.55
-
-        # Sigmoid probability
-        prob = 1.0 / (1.0 + math.exp(-max(min(z, 15.0), -15.0)))
+        prob = float(model.predict_proba(features_df)[0][1])
         risk_score = round(prob * 100, 1)
 
         # Categorize
@@ -125,27 +113,27 @@ class MLClinicalService:
         elif inp.hba1c_level >= 5.7:
             factors.append(f"HbA1c level of {inp.hba1c_level}% indicates impaired glucose tolerance / prediabetes (5.7–6.4%).")
 
-        if inp.fasting_blood_sugar >= 126:
-            factors.append(f"Fasting Blood Sugar ({inp.fasting_blood_sugar} mg/dL) exceeds the diabetic threshold (≥126 mg/dL).")
-        elif inp.fasting_blood_sugar >= 100:
-            factors.append(f"Fasting Blood Sugar ({inp.fasting_blood_sugar} mg/dL) indicates impaired fasting glucose (100–125 mg/dL).")
+        if inp.blood_glucose_level >= 126:
+            factors.append(f"Blood Glucose ({inp.blood_glucose_level} mg/dL) exceeds the diabetic threshold (≥126 mg/dL).")
+        elif inp.blood_glucose_level >= 100:
+            factors.append(f"Blood Glucose ({inp.blood_glucose_level} mg/dL) indicates impaired fasting glucose (100–125 mg/dL).")
 
         if inp.bmi >= 30:
-            factors.append(f"BMI of {inp.bmi} kg/m² indicates Class I/II obesity, strongly associated with insulin resistance.")
+            factors.append(f"BMI of {inp.bmi} kg/m² indicates obesity, strongly associated with insulin resistance.")
         elif inp.bmi >= 25:
             factors.append(f"BMI of {inp.bmi} kg/m² indicates overweight range.")
 
-        if inp.blood_pressure_systolic >= 130:
-            factors.append(f"Blood pressure ({inp.blood_pressure_systolic}/{inp.blood_pressure_diastolic} mmHg) indicates hypertension.")
+        if inp.hypertension:
+            factors.append("Hypertension comorbidity elevates metabolic and vascular risk.")
 
-        if inp.family_history_diabetes:
-            factors.append("Positive first-degree family history significantly elevates baseline genetic risk.")
+        if inp.heart_disease:
+            factors.append("Existing heart disease increases cardiometabolic risk.")
 
-        if inp.physical_activity_level == "sedentary":
-            factors.append("Sedentary lifestyle contributes to decreased peripheral insulin sensitivity.")
+        if inp.smoking_history in ("current", "former", "ever"):
+            factors.append(f"Smoking history ({inp.smoking_history}) contributes to insulin resistance and vascular risk.")
 
         if not factors:
-            factors.append("Glycemic markers, BMI, and vital signs are within standard optimal ranges.")
+            factors.append("Glycemic markers, BMI, and clinical history are within standard optimal ranges.")
 
         # Clinical Recommendations
         recommendations = []
@@ -156,7 +144,7 @@ class MLClinicalService:
         elif risk_score >= 30.0:
             recommendations.append("Implement intensive lifestyle intervention: 150 min/week moderate aerobic exercise and dietary caloric reduction.")
             recommendations.append("Target 5% to 7% reduction in total body weight.")
-            recommendations.append("Repeat fasting glucose and HbA1c surveillance testing in 6 months.")
+            recommendations.append("Repeat blood glucose and HbA1c surveillance testing in 6 months.")
         else:
             recommendations.append("Maintain routine annual health screening.")
             recommendations.append("Continue balanced Mediterranean or low-glycemic dietary regimen and regular physical activity.")
@@ -170,74 +158,32 @@ class MLClinicalService:
             recommendations=recommendations,
             metrics_summary={
                 "age": inp.age,
+                "gender": inp.gender,
                 "bmi": inp.bmi,
-                "fasting_blood_sugar": inp.fasting_blood_sugar,
+                "blood_glucose_level": inp.blood_glucose_level,
                 "hba1c_level": inp.hba1c_level,
-                "blood_pressure": f"{inp.blood_pressure_systolic}/{inp.blood_pressure_diastolic}",
-                "family_history": "Yes" if inp.family_history_diabetes else "No",
-                "activity": inp.physical_activity_level.capitalize()
+                "hypertension": "Yes" if inp.hypertension else "No",
+                "heart_disease": "Yes" if inp.heart_disease else "No",
+                "smoking_history": inp.smoking_history,
             }
         )
 
     def predict_heart_disease(self, inp: HeartDiseaseInput) -> PredictionResult:
-        # Cleveland Clinic & Framingham calibrated weights
-        z = -7.8  # Intercept
+        model = self._get_heart_model()
+        features_df = pd.DataFrame([{
+            "Age": int(inp.age),
+            "Sex": 1 if inp.gender.lower() == "male" else 0,
+            "ChestPainType": int(inp.chest_pain_type) - 1,
+            "RestingBP": int(inp.resting_bp),
+            "Cholesterol": int(inp.cholesterol),
+            "FastingBS": int(inp.fasting_bs_over_120),
+            "RestingECG": int(inp.resting_ecg),
+            "MaxHR": int(inp.max_heart_rate),
+            "ExerciseAngina": int(inp.exercise_induced_angina),
+            "Oldpeak": float(inp.st_depression),
+        }])
 
-        # Age & Gender
-        gender_mult = 1.3 if inp.gender.lower() == "male" else 0.8
-        z += (inp.age - 40) * 0.045 * gender_mult
-
-        # Chest Pain Type (1: Typical, 2: Atypical, 3: Non-anginal, 4: Asymptomatic)
-        # In Cleveland dataset, type 4 (asymptomatic / silent ischemia) and type 1 carry high diagnostic odds
-        if inp.chest_pain_type == 4:
-            z += 2.2
-        elif inp.chest_pain_type == 1:
-            z += 1.8
-        elif inp.chest_pain_type == 2:
-            z += 0.9
-
-        # Resting Blood Pressure
-        if inp.resting_bp >= 140:
-            z += 1.1 + (inp.resting_bp - 140) * 0.025
-        elif inp.resting_bp >= 130:
-            z += 0.5
-
-        # Serum Cholesterol
-        if inp.cholesterol >= 240:
-            z += 1.2 + (inp.cholesterol - 240) * 0.015
-        elif inp.cholesterol >= 200:
-            z += 0.6 + (inp.cholesterol - 200) * 0.01
-
-        # Fasting Blood Sugar > 120
-        if inp.fasting_bs_over_120:
-            z += 0.75
-
-        # Resting ECG (1: ST-T wave abnormality, 2: LVH)
-        if inp.resting_ecg == 2:
-            z += 1.4
-        elif inp.resting_ecg == 1:
-            z += 0.85
-
-        # Max Heart Rate (lower max achieved HR indicates chronotropic incompetence)
-        expected_max_hr = 220 - inp.age
-        hr_deficit = expected_max_hr - inp.max_heart_rate
-        if hr_deficit > 30:
-            z += 1.15
-        elif hr_deficit > 15:
-            z += 0.5
-
-        # Exercise Induced Angina
-        if inp.exercise_induced_angina:
-            z += 1.9
-
-        # ST Depression (Oldpeak)
-        if inp.st_depression >= 2.0:
-            z += 2.1 + (inp.st_depression - 2.0) * 0.8
-        elif inp.st_depression >= 1.0:
-            z += 1.0 + (inp.st_depression - 1.0) * 0.9
-
-        # Calculate probability
-        prob = 1.0 / (1.0 + math.exp(-max(min(z, 15.0), -15.0)))
+        prob = float(model.predict_proba(features_df)[0][1])
         risk_score = round(prob * 100, 1)
 
         # Categorize
